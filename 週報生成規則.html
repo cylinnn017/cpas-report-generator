@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>屈臣氏 CPAS 週報生成規則</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, "PingFang TC", "Microsoft JhengHei", sans-serif; color: #172e36; background: #f1f5f4; }
+  body { max-width: 56rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); line-height: 1.75; }
+  article { background: white; border: 1px solid #d8e3e0; border-radius: 1rem; padding: clamp(1rem, 4vw, 3rem); }
+  h1, h2 { line-height: 1.35; }
+  h1 { margin-top: 0; }
+  h2 { margin-top: 2rem; padding-bottom: .35rem; border-bottom: 1px solid #d8e3e0; }
+  nav { display: flex; flex-wrap: wrap; gap: .35rem 1rem; padding: .75rem 0 1.25rem; }
+  a { color: #006557; text-underline-offset: .2em; }
+  ul { padding-inline-start: 1.5rem; }
+  li + li { margin-top: .45rem; }
+  code { background: #eef4f2; border-radius: .2rem; padding: .08em .25em; overflow-wrap: anywhere; }
+  @media print {
+    body { max-width: none; padding: 0; background: white; }
+    article { border: 0; padding: 0; }
+    nav { display: none; }
+    h2 { break-after: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+<article>
+<header>
+<h1>屈臣氏 CPAS 週報生成規則</h1>
+<p>使用當次提供的 Raw data 整理本週及月累計成效，產出週報表格與 Finding。</p>
+</header>
+<nav aria-label="章節目錄">
+<a href="#inputs">資料來源</a>
+<a href="#update">建立與更新報表</a>
+<a href="#period">報表期間</a>
+<a href="#metrics">指標與彙總</a>
+<a href="#outputs">週報內容</a>
+<a href="#review">交付檢查</a>
+</nav>
+
+<section aria-labelledby="inputs">
+<h2 id="inputs">資料來源</h2>
+<ul>
+<li>以使用者提供的 Raw data 作為唯一成效資料來源。全程只處理使用者提供的檔案與其明示的設定，禁止透過 MCP、API 查詢或補齊成效資料。</li>
+<li>屈臣氏 CPAS 涵蓋五個品牌，分兩份 Raw data 處理。一份對應樂敦，另一份對應肌研、曼秀、50惠與 MCC。先依品牌核對兩份檔案的涵蓋範圍、工作表、匯出期間、幣別、資料粒度及可用的歸因設定。</li>
+<li>對應日期、活動、廣告組合、廣告、「花費含服務費」、曝光、連結點擊、購買及購買轉換值。使用資料中的實際欄名與定義。購買事件或轉換值有多種口徑時，依當次指定的口徑選取。</li>
+<li>多份檔案若涵蓋重疊日期或不同粒度，先辨識重複資料及小計列。依可確認的日期、實體 ID 與拆分維度判斷行的唯一性，避免合併時重複計算。</li>
+<li>使用者另附的屈臣氏模板、前期週報及廣告預覽，可用於套版、核對與呈現。前期比較數據同樣需要可核對的 Raw data。</li>
+</ul>
+</section>
+
+<section aria-labelledby="period">
+<h2 id="update">建立與更新報表</h2>
+<ul>
+<li>建立新報表時，上傳樂敦及其餘四品牌的兩份 Raw Data，依原始日期出報。</li>
+<li>產生器在日期欄留空時，取兩份 Raw Data 明細中最早與最晚的日期，並驗證五個品牌的逐日覆蓋。可手動指定起訖。單份報表的日期版型最多 35 天。</li>
+<li>從行銷活動名稱開頭辨識期別，例如「2026_P13」。偵測結果套用至 Tracking Report 的 Summary、Month 與黃色上刊圖區期別列。可手動填寫報表期別覆蓋偵測結果。檔名前綴可自行填寫，留空採辨識到的期別，無法辨識時使用 CPAS。日期後綴維持台北當日的「MMDD更新」。</li>
+<li>跨期建立使用內建的欄位、公式及版面配置，依 Raw Data 填入當期廣告和日期。跨期時清除範例圖片、預算和 Finding。</li>
+<li>Daily 各品牌的廣告專案、活動走期、預算以首次出報時的選填值優先，留空時按 Raw Data 的行銷活動名稱辨識。多個活動共用相同走期或預算時只填一次。缺漏或相互衝突的走期與預算留空。活動走期可長於本次資料期間。</li>
+<li>更新同一期報表時，保留前次 Daily 的廣告專案、活動走期及預算，包括使用者在 Excel 中手動修改的值。</li>
+<li>更新報表時，必須上傳上週已出報的 Daily、Tracking Report，以及涵蓋同一起始日到本次截止日的兩份最新全量 Raw Data。沿用上週 Tracking Report 的 Finding，並保留兩份報表各自的上刊圖。</li>
+<li>以上週 Daily 鎖定已出報日期的數字。按品牌、廣告及原始指標計算最新 Raw Data 與已出報數字的差額，正負差額都列入本次出報當週的第一個未出報日，並在 Finding 標明入帳日及主要差額。</li>
+<li>更新後累計須與最新 Raw Data 明細一致。LCPC、CPA、ROAS 等衍生指標依調整後的合計重算。</li>
+</ul>
+<h2 id="period">報表期間</h2>
+<ul>
+<li>以當次指定的起訖日和截止日為準。未另指定時，採台北時間，資料截止日為出報日前一天，含截止日。本週從截止日所在週的週一算至截止日，並明示實際期間。</li>
+<li>月累計從截止日所在月份的 1 日算至截止日。本週跨月時，週成效依完整的本週查詢期間，月累計依截止日所在月份計算。</li>
+<li>核對 Raw data 的日期覆蓋範圍。若只有部分期間，明示可確認的日期，並標明缺漏期間及受影響指標。只有區間彙總的資料，僅可用於其已確認涵蓋的期間。</li>
+<li>與前期比較時明列兩段日期，採相同歸因、指標及費用口徑。若本週尚未結束，優先使用前週等長期間。缺少可比資料時，省略增減結論。</li>
+</ul>
+</section>
+
+<section aria-labelledby="metrics">
+<h2 id="metrics">指標與彙總</h2>
+<ul>
+<li>同期間、幣別與歸因口徑下，加總「花費含服務費」、曝光、連結點擊、購買與購買轉換值。原始值保留計算精度，最後套用顯示格式。</li>
+<li>所有廣告費用一律直接取自各份 Raw data 的「花費含服務費」欄位。LCPC、購買 CPA、CPM 和 ROAS 均使用此欄位的彙總值。欄位缺漏時，標記廣告費用及受影響指標缺資料。</li>
+<li>比例及單位成本用彙總後的分子、分母重算，避免平均明細列的比率。</li>
+</ul>
+<dl>
+<dt>連結 CTR</dt><dd>連結點擊 ÷ 曝光，以百分比顯示</dd>
+<dt>LCPC／CPC Link</dt><dd>花費 ÷ 連結點擊</dd>
+<dt>購買 CPA</dt><dd>花費 ÷ 購買</dd>
+<dt>CPM</dt><dd>花費 ÷ 曝光 × 1,000</dd>
+<dt>ROAS</dt><dd>購買轉換值 ÷ 花費，以倍數顯示</dd>
+</dl>
+<p>區分實際零值、空白與缺欄。分母為零或必要欄位缺漏時，以「—」呈現，並說明原因。若缺漏使合計只能代表部分資料，標明覆蓋範圍。</p>
+</section>
+
+<section aria-labelledby="outputs">
+<h2 id="outputs">週報內容</h2>
+<ul>
+<li><strong>Summary</strong>　列出本週與月累計期間，以及花費、曝光、連結點擊、LCPC、購買、購買轉換值與 ROAS。依可用欄位補充連結 CTR、購買 CPA 和 CPM。</li>
+<li><strong>Weekly Performance</strong>　依可用粒度呈現活動、廣告組合及廣告成效。若使用者指定興趣或受眾對照，依對照彙整。廣告走期須有來源可核對，報表期間與走期各自標示。</li>
+<li><strong>Finding</strong>　先寫資料截止日與月累計重點，再寫本週整體表現、受眾或廣告組合表現、廣告表現，以及後續建議。有可比前期才描述增減，並以數字支持結論。建議和已執行的調整分開寫。</li>
+<li><strong>Daily 與廣告預覽</strong>　依當次交付需求或屈臣氏模板提供。每日明細須有日粒度資料，預覽使用使用者提供且可配對至對應廣告的檔案。</li>
+<li>有屈臣氏指定模板時，沿用其版型、欄位與命名。未提供模板時，以 Summary、Weekly Performance 和 Finding 為基本結構。</li>
+</ul>
+</section>
+
+<section aria-labelledby="review">
+<h2 id="review">交付檢查</h2>
+<ul>
+<li>核對兩份 Raw data 的五個品牌分配、報表日期、資料覆蓋、幣別、購買口徑及轉換值欄位。</li>
+<li>將週報總量與同口徑 Raw data 對帳，抽查去重、「花費含服務費」欄位取值、各層級加總和比率公式。</li>
+<li>確認 Summary、Weekly Performance 與 Finding 使用一致的期間及可核對的數值，並列出缺漏欄位或期間。</li>
+<li>記錄本次使用的檔名、工作表及欄位對應。另存交付檔，保留使用者提供的 Raw data 與模板原件。 檔名日期以使用者提出更新的當天為準（台北時間），格式為「MMDD更新」。例如 11/25 請求更新、資料截至 11/24，檔名使用「1125更新」。</li>
+</ul>
+</section>
+</article>
+</main>
+</body>
+</html>
