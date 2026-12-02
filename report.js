@@ -309,6 +309,42 @@ function dailySettings(campaigns,start,end,campaignPeriod,controls){
   return result;
 }
 
+const adCollator=new Intl.Collator("en",{numeric:true,sensitivity:"base"});
+const compareAds=(a,b)=>adCollator.compare(a,b)||(a<b?-1:a>b?1:0);
+const adDisplayName=name=>name.replace(/^(?:\d{4}_)?P\d+_\d{1,2}\/\d{1,2}(?:\s*[-–~～]\s*\d{1,2}\/\d{1,2})?_\s*/i,"").trim()||name;
+const compareFullAds=(a,b)=>compareAds(adDisplayName(a),adDisplayName(b))||compareAds(a,b);
+
+async function moveDailyPictures(zip,sheetPath,sheet,moves){
+  if(![...moves.values()].some(offset=>offset!==0))return;
+  const drawings=tags(sheet.doc,"drawing");
+  if(!drawings.length)return;
+  const rels=await readXml(zip,sheetPath.replace(/([^/]+)$/,"_rels/$1.rels"));
+  for(const drawing of drawings){
+    const id=[...drawing.attributes].find(attr=>attr.localName==="id").value;
+    const rel=[...rels.documentElement.children].find(node=>node.getAttribute("Id")===id);
+    const target=rel.getAttribute("Target");
+    const path=new URL(target,"https://workbook.invalid/"+sheetPath).pathname.slice(1);
+    const doc=await readXml(zip,path);
+    for(const picture of doc.documentElement.children){
+      const from=child(picture,"from");
+      if(!from){
+        if(picture.localName==="absoluteAnchor")
+          throw Error("Daily 有採絕對位置的圖片，無法確認廣告對應。請將圖片設為隨儲存格移動後重試。");
+        continue;
+      }
+      const column=child(from,"col");
+      const start=Number(column.textContent);
+      const group=14+13*Math.floor((start-14)/13);
+      const offset=moves.get(group+1)||0;
+      if(!offset)continue;
+      column.textContent=start+offset;
+      const end=child(child(picture,"to")||{children:[]},"col");
+      if(end)end.textContent=Number(end.textContent)+offset;
+    }
+    zip.file(path,serializer.serializeToString(doc));
+  }
+}
+
 async function build(template, tracking, data, start, end, prior, campaignPeriod, settings) {
   const {zip,strings,paths}=await openBook(template,{base64:typeof template==="string"});
   const sheets=new Map();
@@ -317,7 +353,7 @@ async function build(template, tracking, data, start, end, prior, campaignPeriod
     sheets.set(name,sheetContext(await readXml(zip,path),strings));
   }
   const period=md(start)+"–"+md(end);
-  const cleanLayout=typeof template==="string"&&campaignPeriod!=="2026_P12";
+  const cleanLayout=typeof template==="string";
   const anchor=prior?.anchor??start;
   const adPeriod=campaignPeriod?.split("_").at(-1)??"本期";
   if(cleanLayout&&!tracking&&paths.has("7月")){
@@ -343,10 +379,10 @@ async function build(template, tracking, data, start, end, prior, campaignPeriod
     const rawNames=new Set([...days.values()].flatMap(ads=>[...ads.keys()]));
     if(!tracking){
       const s=sheets.get(b);
-      const named=new Map();
+      const previousColumns=new Map();
       for(let c=15;c<=417;c+=13) {
         const name=s.get(col(c)+13);
-        if(name)named.set(name,c);
+        if(name&&!cleanLayout)previousColumns.set(name,c);
       }
       if(settings){
         const {project,dates,budget}=settings.get(b);
@@ -355,20 +391,14 @@ async function build(template, tracking, data, start, end, prior, campaignPeriod
         s.add("B3",budget);
         if(!(budget>0))s.add("K54",null);
       }
-      if(cleanLayout){
-        named.clear();
-        for(const n of tags(s.doc,"drawing"))n.remove();
-        for(let c=15;c<=417;c+=13)s.add(col(c)+13,null);
-      }
+      if(cleanLayout)for(const n of tags(s.doc,"drawing"))n.remove();
+      const ordered=[...new Set([...previousColumns.keys(),...rawNames])].sort(compareFullAds);
+      if(ordered.length>31)throw Error(b+" 的廣告超過 Daily 版型容量。");
+      const named=new Map(ordered.map((name,index)=>[name,15+13*index]));
       const occupied=new Set(named.values());
-      for(const name of rawNames)if(!named.has(name)){
-        let c=15;
-        while(occupied.has(c)&&c<=417)c+=13;
-        if(c>417)throw Error(b+" 的廣告超過 Daily 版型容量。");
-        occupied.add(c);
-        named.set(name,c);
-        s.add(col(c)+13,name);
-      }
+      const moves=new Map([...previousColumns].map(([name,c])=>[c,named.get(name)-c]));
+      await moveDailyPictures(zip,paths.get(b),s,moves);
+      for(let c=15;c<=417;c+=13)s.add(col(c)+13,ordered[(c-15)/13]??null);
       if(cleanLayout||[...named.values()].some(c=>c>=15)){
         const lastCol=Math.max(14,...[...named.values()].map(c=>c+12));
         const cols=tags(s.doc,"cols")[0];
@@ -388,26 +418,28 @@ async function build(template, tracking, data, start, end, prior, campaignPeriod
         }
       }
       for(let d=anchor;d<anchor+maxDays;d++){
-        if(prior&&d>=start&&d<=prior.cutoff)continue;
         const r=d-anchor+16;
         const included=start<=d&&d<=end;
         if(!prior)s.add("A"+r,d-epoch/dayMs);
         if(included)s.rows.get(r).removeAttribute("hidden");
         else s.rows.get(r).setAttribute("hidden","1");
-        if(cleanLayout)for(let c=15;c<=417;c+=13)if(!occupied.has(c))
+        const locked=new Map();
+        if(prior&&included&&d<=prior.cutoff)
+          for(const [name,c] of previousColumns)
+            locked.set(name,fields.map((_,i)=>s.get(col(c+i)+r)));
+        if(cleanLayout||prior)for(let c=15;c<=417;c+=13)if(!occupied.has(c))
           for(let i=0;i<10;i++)if(s.cells.has(col(c+i)+r))s.add(col(c+i)+r,null);
         for(const [name,c] of named){
-          const values=days.get(d)?.get(name)||zero();
+          const values=locked.get(name)||days.get(d)?.get(name)||zero();
           for(let i=0;i<10;i++)s.add(col(c+i)+r,included?values[i]:null);
         }
       }
     } else {
       const s=[...sheets].find(([name])=>name.startsWith(b)&&name.includes("Weekly Performance"))[1];
       const summary=sheets.get(b+"_Summary");
-      const shortName=a=>a.split("_").slice(2).join("_")||a;
-      const names=new Map([...rawNames].map(a=>[shortName(a),a]));
+      const names=new Map([...rawNames].map(a=>[adDisplayName(a),a]));
       const limit=Number(child(s.cells.get("D3"),"f").textContent.match(/:D(\d+)/)[1]);
-      const slots=new Map();
+      const previousDates=new Map();
       if(cleanLayout){
         for(const n of tags(s.doc,"drawing"))n.remove();
         for(const [addr,cell] of s.cells)
@@ -419,28 +451,21 @@ async function build(template, tracking, data, start, end, prior, campaignPeriod
       }
       for(let r=4;r<=limit;r++){
         const title=s.get("B"+r);
-        if(!cleanLayout&&typeof title==="string")slots.set(title.trim(),r);
-        else if(cleanLayout)for(const c of ["B","C","D","E","H","I","M"])s.add(c+r,null);
+        if(!cleanLayout&&typeof title==="string")previousDates.set(title.trim(),s.get("C"+r));
       }
-      const occupied=new Set(slots.values());
-      for(const [title,ad] of names)if(!slots.has(title)){
-        let r=4;
-        while(occupied.has(r))r++;
-        if(r>limit)throw Error(b+" 的廣告超過 Tracking Report 版型容量。");
-        occupied.add(r);
-        slots.set(title,r);
-        s.add("B"+r,title);
-        s.add("C"+r,ad.match(/_([0-9]+\/[0-9]+(?:-[0-9]+\/[0-9]+)?)_/)?.[1]??null);
-      }
-      for(const [title,r] of slots){
-        const totals=names.has(title)?aggregate(days,start,end,names.get(title)):zero();
-        for(const [c,i] of [["D",0],["E",2],["H",7],["I",8],["M",9]])s.add(c+r,totals[i]);
-        s.rows.get(r).removeAttribute("hidden");
+      const ordered=[...new Set([...previousDates.keys(),...names.keys()])].sort(compareAds);
+      if(ordered.length>limit-3)throw Error(b+" 的廣告超過 Tracking Report 版型容量。");
+      for(let r=4;r<=limit;r++){
+        const title=ordered[r-4],ad=names.get(title);
+        const totals=ad?aggregate(days,start,end,ad):zero();
+        const dates=previousDates.get(title)??ad?.match(/_([0-9]+\/[0-9]+(?:-[0-9]+\/[0-9]+)?)_/)?.[1]??null;
+        s.add("B"+r,title??null);
+        s.add("C"+r,dates);
+        for(const [c,i] of [["D",0],["E",2],["H",7],["I",8],["M",9]])s.add(c+r,title?totals[i]:null);
+        if(title)s.rows.get(r).removeAttribute("hidden");
+        else s.rows.get(r).setAttribute("hidden","1");
       }
       summary.add("A3",adPeriod);
-      if(cleanLayout){
-        for(let r=4;r<=limit;r++)if(!occupied.has(r))s.rows.get(r).setAttribute("hidden","1");
-      }
       for(const sh of [s,summary])sh.add("A1",sh.get("A1").trimEnd().replace(/\s+\d+\/\d+[–-]\d+\/\d+$/,"")+" "+period);
       const total=aggregate(days,start,end), week=aggregate(days,weekStart,end);
       let top=null;
