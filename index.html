@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CPAS 廣告成效報表產生器</title>
+<style>
+:root{color-scheme:light;--ink:#132e35;--muted:#496367;--brand:#00685d;--line:#cddedb;--paper:#f3f8f7;font-family:system-ui,"PingFang TC","Microsoft JhengHei",sans-serif;background:var(--paper);color:var(--ink)}
+*{box-sizing:border-box}body{margin:0}header{background:#073e40;color:white}header>div,main{width:min(100% - 2rem,66rem);margin:auto}header>div{padding:2.6rem 0 2.9rem}header p{margin:0;color:#cdebe4}h1{font-size:clamp(2rem,5vw,3.4rem);line-height:1.12;margin:.55rem 0 .8rem;letter-spacing:-.035em}main{padding:1.4rem 0 3rem}section{background:white;border:1px solid var(--line);border-radius:1rem;padding:clamp(1rem,3vw,1.7rem);margin-bottom:1rem}h2{font-size:1.25rem;margin:0 0 .9rem}p{line-height:1.65}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem}.upload{border:1px dashed #6a9792;border-radius:.75rem;padding:1rem;background:#f6fbfa}label{display:block;font-weight:650}input{width:100%;min-width:0;font:inherit;margin-top:.4rem}input[type=date],input[type=text]{padding:.55rem;border:1px solid var(--line);border-radius:.45rem;background:white;color:var(--ink)}input::file-selector-button,button,.download{font:inherit;font-weight:650;padding:.6rem .9rem;border:0;border-radius:.5rem;cursor:pointer}input::file-selector-button{background:#deeeea;color:var(--brand);margin-right:.55rem}button,.download{background:var(--brand);color:white;text-decoration:none}button:disabled{opacity:.55;cursor:wait}small,.muted{color:var(--muted)}small{font-size:.875rem}.actions{display:flex;gap:.9rem;flex-wrap:wrap;align-items:center}a{color:var(--brand)}:focus-visible{outline:3px solid #329a89;outline-offset:3px}.status{min-height:1.6em;margin:.7rem 0 0}.error{color:#a02a26}.table{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{padding:.62rem;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}[hidden]{display:none}@media(max-width:38rem){.grid{grid-template-columns:1fr}header>div{padding:1.7rem 0}}
+.modes{border:0;padding:0;margin:0 0 1rem}.modes label{display:flex;align-items:flex-start;gap:.65rem;padding:.85rem 1rem;border:1px solid var(--line);border-radius:.65rem;cursor:pointer}.modes label:has(:checked){background:#deeeea;border-color:var(--brand)}.modes input{width:auto;margin:.35rem 0 0;accent-color:var(--brand)}.modes small{display:block;font-weight:400}.previous{margin-bottom:.85rem}
+#daily-setup{margin:1rem 0;border:1px solid var(--line);border-radius:.65rem;padding:.75rem 1rem}#daily-setup summary{cursor:pointer;font-weight:650}.brand-fields{border:0;border-top:1px solid var(--line);margin:0 0 .8rem;padding:.5rem 0 0;min-width:0}.brand-fields legend{padding-right:.55rem;font-weight:650}.brand-fields .grid{grid-template-columns:repeat(3,minmax(0,1fr))}@media(max-width:38rem){.brand-fields .grid{grid-template-columns:1fr}}
+</style>
+<script defer src="jszip.min.js"></script>
+<script defer src="report.js"></script>
+</head>
+<body>
+<header><div><h1>CPAS 廣告成效報表產生器</h1><p>上傳兩份 Raw data，產出 Daily 和 Tracking Report。</p></div></header>
+<main><form id="generator">
+<section><h2>上傳檔案</h2>
+<fieldset class="modes"><legend class="muted">出報方式</legend><div class="grid">
+<label><input type="radio" name="mode" value="new" checked><span>建立新報表<small>上傳兩份 Raw Data</small></span></label>
+<label><input type="radio" name="mode" value="update"><span>更新報表<small>上週報表與最新全量 Raw Data</small></span></label>
+</div></fieldset>
+<div id="previous" class="grid previous" hidden>
+<label class="upload">上週 Daily（必填）<input id="prior-daily" type="file" accept=".xlsx" disabled></label>
+<label class="upload">上週 Tracking Report（必填）<input id="prior-tracking" type="file" accept=".xlsx" disabled></label>
+</div>
+<p id="update-note" class="muted" hidden>以 Daily 鎖定已出報數字，回撈差額計入本週。沿用上週 Daily 的品牌設定，以及 Tracking Report 的 Finding 與上刊圖。</p>
+<div class="grid">
+<label class="upload">樂敦<input id="rohto" type="file" accept=".xlsx" required></label>
+<label class="upload">肌研、曼秀、50惠、MCC<input id="other" type="file" accept=".xlsx" required></label>
+</div><p class="muted">檔案在此瀏覽器處理。廣告費用直接使用「花費含服務費 (TWD)」。</p></section>
+<section><h2>設定資料期間</h2><div class="grid">
+<label>起始日<input id="start" type="date"></label>
+<label>截止日<input id="end" type="date"></label>
+</div><p class="muted">日期留空時依兩份 Raw Data 自動判定。檔名日期採產出當天的台北日期。</p>
+<label>報表期別（選填）<input id="campaign-period" type="text" placeholder="例如 P13 或 2026_P13" maxlength="12"></label><p class="muted">留空時從 Raw Data 的行銷活動名稱偵測。填寫後套用到報表內的期別。</p>
+<details id="daily-setup">
+<summary>Daily 品牌設定（選填）</summary>
+<p class="muted">留空時從行銷活動名稱辨識廣告專案、活動走期與預算。若走期或預算無法唯一辨識，該欄留空。</p>
+<div id="daily-fields"></div>
+</details>
+<label>檔名前綴（選填）<input id="prefix" type="text" placeholder="留空時採活動期別，例如 2026_P13" maxlength="100"></label><p class="actions"><button id="run" type="submit">產生兩份報表</button><a href="週報生成規則.html" target="_blank" rel="noopener">查看週報規則</a></p><p id="status" class="status" role="status" aria-live="polite"></p></section>
+</form>
+<section id="results" hidden><h2>下載報表</h2><div id="downloads" class="actions"></div><p id="period" class="muted"></p><div class="table"><table><thead><tr><th>品牌</th><th>連結點擊</th><th>購買</th><th>購買轉換值</th><th>廣告費用</th><th>ROAS</th></tr></thead><tbody id="totals"></tbody></table></div></section>
+</main></body></html>
