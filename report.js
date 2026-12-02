@@ -440,6 +440,14 @@ async function build(template, tracking, data, start, end, prior, campaignPeriod
       const names=new Map([...rawNames].map(a=>[adDisplayName(a),a]));
       const limit=Number(child(s.cells.get("D3"),"f").textContent.match(/:D(\d+)/)[1]);
       const previousDates=new Map();
+      if(b==="肌研"){
+        const currencyStyle=s.cells.get("M3").getAttribute("s");
+        for(let r=4;r<=limit;r++){
+          if(s.cells.has("O"+r))s.add("O"+r,null);
+          if(!s.cells.has("M"+r))s.add("M"+r,null);
+          if(currencyStyle!==null)s.cells.get("M"+r).setAttribute("s",currencyStyle);
+        }
+      }
       if(cleanLayout){
         for(const n of tags(s.doc,"drawing"))n.remove();
         for(const [addr,cell] of s.cells)
